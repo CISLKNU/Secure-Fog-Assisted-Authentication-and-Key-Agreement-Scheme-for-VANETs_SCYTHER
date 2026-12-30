@@ -1,0 +1,200 @@
+usertype Timestamp;
+hashfunction h;
+hashfunction scmult;
+hashfunction IDf, Maf, Mbf, Qf, PIDf;
+const P;
+
+protocol vehicularfogcloud(Vi,FN,CS)
+{
+    role Vi
+    {
+        fresh r1: Nonce;
+        fresh T1: Timestamp;
+
+        var r2, r3: Nonce;
+        var T3, T4: Timestamp;
+        var R2r, R3r, Wir, AUir, VFr;
+        var Br;
+
+        /* Registration and successful local login */
+        macro IDi = IDf(sk(Vi));
+        macro IDj = FN;
+        macro Ma = Maf(sk(Vi),CS);
+        macro Qi = Qf(sk(Vi),CS);
+        macro PIDi = PIDf(sk(Vi),CS);
+        macro Li = h(Ma,Qi);
+        macro Hi = h(PIDi);
+        macro Ki = h(Li,PIDi);
+
+        /* Step 1: Vehicle -> Fog node (O1) */
+        macro R1s = scmult(r1,P);
+        macro PVis = h(Ki,IDj,R1s,T1);
+        macro Cis = h(h(IDi,IDj,R1s,PIDi,T1),Li);
+        macro M1s = (Hi,PVis);
+
+        send_1(Vi,FN,R1s,M1s,Cis,T1);
+
+        /* Step 5: Fog node -> Vehicle (O4) */
+        recv_4(FN,Vi,R2r,R3r,Wir,AUir,VFr,T3,T4);
+
+        macro R2 = scmult(r2,P);
+        macro R3 = scmult(r3,P);
+        match(R2,R2r);
+        match(R3,R3r);
+
+        /* X = r1*R3 = r3*R1 (canonical form) */
+        macro X = scmult(r1,R3r);
+        macro sid = h(Hi,IDj,R1s,R2r,R3r,T1,T3);
+        macro AUi = h(X,R1s,sid,Wir,T3,Li);
+        match(AUi,AUir);
+
+        /* Zi = r1*R2 = r2*R1 (canonical form) */
+        macro Z = scmult(r1,R2r);
+        macro pi = h(X,R1s,sid,Li);
+        macro Ai = h(X,Li);
+        match({Br}pi,Wir);
+        macro SK = h(Z,Ai,Br,sid);
+        macro VF = h(sid,R2r,T4,SK);
+        match(VF,VFr);
+
+        macro Hinew = h(Hi,Ki,Ai,Br,sid);
+        /* Persistent storage of (Hi,Hinew) is outside this model. */
+
+        claim(Vi,Secret,SK);
+        claim(Vi,Nisynch);
+        claim(Vi,Niagree);
+        claim(Vi,Alive);
+        claim(Vi,Weakagree);
+        // claim(Vi,Reachable);
+    }
+
+    role FN
+    {
+        var r1, r3: Nonce;
+        var T1, T3: Timestamp;
+        var R1r, Hir, PVir, Cir;
+        var R3r, Wjr, Wir, AUir, AUjr;
+        var Ar;
+
+        fresh r2: Nonce;
+        fresh T2, T4: Timestamp;
+
+        /* Provisioned verifier information and fog-node secret */
+        macro IDj = FN;
+        macro Ma = Maf(sk(Vi),CS);
+        macro Qi = Qf(sk(Vi),CS);
+        macro PIDi = PIDf(sk(Vi),CS);
+        macro Li = h(Ma,Qi);
+        macro Hi = h(PIDi);
+        macro Ki = h(Li,PIDi);
+        macro Mb = Mbf(sk(FN),CS);
+        macro Qj = Qf(sk(FN),CS);
+        macro Lj = h(Mb,Qj);
+        /* Hi and Ki denote the stored verifier record at FN. */
+
+        /* Step 2: Preliminary verification of O1 */
+        recv_1(Vi,FN,R1r,(Hir,PVir),Cir,T1);
+        match(Hi,Hir);
+
+        macro R1 = scmult(r1,P);
+        match(R1,R1r);
+
+        macro PVi = h(Ki,IDj,R1r,T1);
+        match(PVi,PVir);
+
+        macro R2s = scmult(r2,P);
+        macro Mjs = h(h(IDj,R2s,T2,R1r),Lj);
+        macro O1 = (R1r,(Hir,PVir),Cir,T1);
+
+        send_2(FN,CS,O1,R2s,Mjs,T2);
+
+        /* Step 4: Cloud server -> Fog node (O3) */
+        recv_3(CS,FN,R3r,Wjr,Wir,AUir,AUjr,T3);
+
+        macro R3 = scmult(r3,P);
+        match(R3,R3r);
+        /* Y = r2*R3 = r3*R2 (canonical form) */
+        macro Y = scmult(r2,R3r);
+        macro sid = h(Hi,IDj,R1r,R2s,R3r,T1,T3);
+        macro AUj = h(Y,R2s,sid,Wjr,T3,Lj);
+        match(AUj,AUjr);
+
+        macro Z = scmult(r1,R2s);
+        macro pj = h(Y,R2s,sid,Lj);
+        match({Ar}pj,Wjr);
+        macro Bj = h(Y,Lj);
+        macro Hinew = h(Hi,Ki,Ar,Bj,sid);
+        macro SK = h(Z,Ar,Bj,sid);
+        macro VFs = h(sid,R2s,T4,SK);
+
+        send_4(FN,Vi,R2s,R3r,Wir,AUir,VFs,T3,T4);
+
+        claim(FN,Secret,SK);
+        claim(FN,Nisynch);
+        claim(FN,Niagree);
+        claim(FN,Alive);
+        claim(FN,Weakagree);
+        // claim(FN,Reachable);
+    }
+
+    role CS
+    {
+        var r1, r2: Nonce;
+        var T1, T2: Timestamp;
+        var R1r, R2r, Hir, PVir, Cir, Mjr;
+
+        fresh r3: Nonce;
+        fresh T3: Timestamp;
+
+        /* Registered vehicle and fog-node information */
+        macro IDi = IDf(sk(Vi));
+        macro IDj = FN;
+        macro Ma = Maf(sk(Vi),CS);
+        macro Qi = Qf(sk(Vi),CS);
+        macro PIDi = PIDf(sk(Vi),CS);
+        macro Li = h(Ma,Qi);
+        macro Hi = h(PIDi);
+        macro Ki = h(Li,PIDi);
+        macro Mb = Mbf(sk(FN),CS);
+        macro Qj = Qf(sk(FN),CS);
+        macro Lj = h(Mb,Qj);
+
+        /* Step 3: Fog node -> Cloud server (O2) */
+        recv_2(FN,CS,(R1r,(Hir,PVir),Cir,T1),R2r,Mjr,T2);
+        match(Hi,Hir);
+
+        macro R1 = scmult(r1,P);
+        macro R2 = scmult(r2,P);
+        match(R1,R1r);
+        match(R2,R2r);
+
+        macro Ci = h(h(IDi,IDj,R1r,PIDi,T1),Li);
+        macro Mj = h(h(IDj,R2r,T2,R1r),Lj);
+        match(Ci,Cir);
+        match(Mj,Mjr);
+        /* PVi is forwarded in O2 but is not reverified by CS. */
+
+        macro R3s = scmult(r3,P);
+        macro X = scmult(r1,R3s);
+        macro Y = scmult(r2,R3s);
+        macro sid = h(Hi,IDj,R1r,R2r,R3s,T1,T3);
+        macro A = h(X,Li);
+        macro B = h(Y,Lj);
+        macro pi = h(X,R1r,sid,Li);
+        macro pj = h(Y,R2r,sid,Lj);
+        macro Wis = {B}pi;
+        macro Wjs = {A}pj;
+        macro AUis = h(X,R1r,sid,Wis,T3,Li);
+        macro AUjs = h(Y,R2r,sid,Wjs,T3,Lj);
+        macro Hinew = h(Hi,Ki,A,B,sid);
+
+        send_3(CS,FN,R3s,Wjs,Wis,AUis,AUjs,T3);
+
+        /* CS does not derive Z or SK in the proposed scheme. */
+        claim(CS,Nisynch);
+        claim(CS,Niagree);
+        claim(CS,Alive);
+        claim(CS,Weakagree);
+        // claim(CS,Reachable);
+    }
+}
